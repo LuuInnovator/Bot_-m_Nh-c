@@ -1,0 +1,38 @@
+{
+  "tempVoiceGuilds": {
+    "1565341408393699370": {
+      "categoryId": "1579572942906466345",
+      "hubChannelId": "1579572944659681440"
+    }
+  },
+  "tempVoiceChannels": {},
+  "userRoomPresets": {
+    "1289323582761209878": {
+      "name": "Đẳng Cấp"
+    }
+  },
+  "musicGuildSettings": {
+    "1565341408393699370": {
+      "dedicatedChannelId": "1579571665871048886",
+      "voteSkipEnabled": true
+    }
+  },
+  "userPlaylists": {},
+  "userLevels": {
+    "1565341408393699370_1289323582761209878": {
+      "guildId": "1565341408393699370",
+      "userId": "1289323582761209878",
+      "exp": 11,
+      "level": 4,
+      "messages": 6,
+      "voiceMinutes": 31,
+      "lastDailyDate": "2026-12-08",
+      "dailyStreak": 1
+    }
+  },
+  "levelGuildSettings": {
+    "1565341408393699370": {
+      "levelUpChannelId": "1579576043671650474"
+    }
+  }
+}

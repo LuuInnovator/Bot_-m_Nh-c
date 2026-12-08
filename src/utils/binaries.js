@@ -1,47 +1,58 @@
 const fs = require('fs');
-const path = require('path');
 const { execSync } = require('child_process');
 
-function findSystemBinary(exeName, wingetPkgPrefix) {
-  try {
-    execSync(`${exeName} --version`, { stdio: 'ignore' });
-    return exeName;
-  } catch (_) {}
+const isTermux =
+  Boolean(process.env.TERMUX_VERSION) || fs.existsSync('/data/data/com.termux');
 
-  const localAppData = process.env.LOCALAPPDATA || '';
-  const wingetLink = path.join(localAppData, 'Microsoft', 'WinGet', 'Links', `${exeName}.exe`);
-  if (fs.existsSync(wingetLink)) {
-    return wingetLink;
+if (isTermux) {
+  const termuxBin = '/data/data/com.termux/files/usr/bin';
+  const currentPath = process.env.PATH || '';
+  if (!currentPath.split(':').includes(termuxBin)) {
+    process.env.PATH = `${termuxBin}:${currentPath}`;
   }
-
-  const packagesDir = path.join(localAppData, 'Microsoft', 'WinGet', 'Packages');
-  if (fs.existsSync(packagesDir)) {
-    const pkgFolder = fs.readdirSync(packagesDir).find((name) => name.startsWith(wingetPkgPrefix));
-    if (pkgFolder) {
-      const pkgPath = path.join(packagesDir, pkgFolder);
-      const directExe = path.join(pkgPath, `${exeName}.exe`);
-      if (fs.existsSync(directExe)) {
-        return directExe;
-      }
-      for (const sub of fs.readdirSync(pkgPath)) {
-        const nestedExe = path.join(pkgPath, sub, 'bin', `${exeName}.exe`);
-        if (fs.existsSync(nestedExe)) {
-          return nestedExe;
-        }
-      }
-    }
-  }
-
-  return exeName;
 }
 
-const FFMPEG_BIN = findSystemBinary('ffmpeg', 'Gyan.FFmpeg');
-const YTDLP_BIN = findSystemBinary('yt-dlp', 'yt-dlp.yt-dlp');
-const NODE_RUNTIME_ARG = `node:${process.execPath}`;
+function resolveBinary(candidates, fallback) {
+  for (const bin of candidates) {
+    if (!bin) continue;
+    try {
+      if (fs.existsSync(bin)) return bin;
+      const checkCmd = process.platform === 'win32' ? `where ${bin}` : `command -v ${bin}`;
+      execSync(checkCmd, { stdio: 'ignore' });
+      return bin;
+    } catch (_) {}
+  }
+  return fallback;
+}
 
+let ffmpegStaticPath = null;
+if (!isTermux) {
+  try {
+    ffmpegStaticPath = require('ffmpeg-static');
+  } catch (_) {}
+}
+
+const FFMPEG_BIN = resolveBinary(
+  isTermux
+    ? ['/data/data/com.termux/files/usr/bin/ffmpeg', 'ffmpeg']
+    : [ffmpegStaticPath, 'ffmpeg'],
+  'ffmpeg'
+);
+
+const YTDLP_BIN = resolveBinary(
+  isTermux
+    ? ['/data/data/com.termux/files/usr/bin/yt-dlp', 'yt-dlp']
+    : ['yt-dlp'],
+  'yt-dlp'
+);
+
+// Ép prism-media / @discordjs/voice dùng đúng FFmpeg đã xác định
 process.env.FFMPEG_PATH = FFMPEG_BIN;
 
+const NODE_RUNTIME_ARG = `node:${process.execPath}`;
+
 module.exports = {
+  isTermux,
   FFMPEG_BIN,
   YTDLP_BIN,
   NODE_RUNTIME_ARG,

@@ -49,8 +49,8 @@ function getGuildState(guildId) {
       lastPlayed: null,
       playedHistory: new Set(),
       volume: 0.5,
-      loopMode: 'tat', // 'tat' | 'bai' | 'danhsach'
-      filterMode: 'tat', // 'tat' | 'bassboost' | 'nightcore' | 'slowed' | '8d'
+      loopMode: 'tat',
+      filterMode: 'tat',
       autoplay: false,
       sessionOwnerId: null,
       skipVotes: new Set(),
@@ -106,13 +106,13 @@ function clearIdleTimer(state) {
 function killCurrentProcess(state) {
   if (state.currentProcess) {
     try {
-      state.currentProcess.kill();
+      state.currentProcess.kill('SIGKILL');
     } catch (_) {}
     state.currentProcess = null;
   }
   if (state.currentFfmpegProcess) {
     try {
-      state.currentFfmpegProcess.kill();
+      state.currentFfmpegProcess.kill('SIGKILL');
     } catch (_) {}
     state.currentFfmpegProcess = null;
   }
@@ -159,54 +159,60 @@ function createFilteredOrDirectResource(songUrl, state) {
       '--js-runtimes',
       NODE_RUNTIME_ARG,
       '-f',
-      'bestaudio/best',
+      'bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best',
       '-o',
       '-',
-      '--quiet',
       '--no-warnings',
       '--no-playlist',
     ],
-    { stdio: ['ignore', 'pipe', 'ignore'] }
+    { stdio: ['ignore', 'pipe', 'pipe'] }
   );
 
   ytdlpProc.on('error', (err) => {
     console.error('Lỗi tiến trình yt-dlp:', err.message);
   });
+  ytdlpProc.stderr.on('data', (chunk) => {
+    const msg = chunk.toString().trim();
+    if (msg && msg.toLowerCase().includes('error')) {
+      console.error('yt-dlp stderr:', msg);
+    }
+  });
   ytdlpProc.stdout.on('error', () => {});
   state.currentProcess = ytdlpProc;
 
   const filterObj = AUDIO_FILTERS[state.filterMode] || AUDIO_FILTERS.tat;
-  if (!filterObj.af) {
-    const resource = createAudioResource(ytdlpProc.stdout, {
-      inlineVolume: true,
-    });
-    resource.volume.setVolume(state.volume);
-    return resource;
+  const ffmpegArgs = [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-i',
+    'pipe:0',
+  ];
+
+  if (filterObj.af) {
+    ffmpegArgs.push('-af', filterObj.af);
   }
 
-  const ffmpegProc = spawn(
-    FFMPEG_BIN,
-    [
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-i',
-      'pipe:0',
-      '-af',
-      filterObj.af,
-      '-f',
-      's16le',
-      '-ar',
-      '48000',
-      '-ac',
-      '2',
-      'pipe:1',
-    ],
-    { stdio: ['pipe', 'pipe', 'ignore'] }
+  ffmpegArgs.push(
+    '-f',
+    's16le',
+    '-ar',
+    '48000',
+    '-ac',
+    '2',
+    'pipe:1'
   );
+
+  const ffmpegProc = spawn(FFMPEG_BIN, ffmpegArgs, {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
 
   ffmpegProc.on('error', (err) => {
     console.error('Lỗi tiến trình FFmpeg:', err.message);
+  });
+  ffmpegProc.stderr.on('data', (chunk) => {
+    const msg = chunk.toString().trim();
+    if (msg) console.error('FFmpeg stderr:', msg);
   });
   ffmpegProc.stdin.on('error', () => {});
   ffmpegProc.stdout.on('error', () => {});
@@ -241,7 +247,6 @@ async function playNext(guild) {
     }
   }
 
-  // Nếu hết hàng đợi nhưng đang bật Tự động phát (Autoplay) -> tìm bài tương tự
   if (state.queue.length === 0 && state.autoplay && state.lastPlayed) {
     try {
       const related = await resolveRelatedTrack(
@@ -358,6 +363,7 @@ async function ensureVoiceConnection(guild, member) {
     channelId: voiceChannel.id,
     guildId: guild.id,
     adapterCreator: guild.voiceAdapterCreator,
+    selfDeaf: true,
   });
 
   connection.on(VoiceConnectionStatus.Disconnected, async () => {
